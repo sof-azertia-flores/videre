@@ -1,0 +1,134 @@
+# Integrating with Videre
+
+The GUI, HTTP API, MCP server and RSS feed use the same SQLite library. Page numbers and versions start at 1. An edition’s source and pagination are immutable. Publishing a revision leaves earlier editions, bookmarks and reading positions available. Tags apply to the entire book.
+
+## MCP clients
+
+Copy the URL in **Settings → MCP access** or use the local defaults below. The official TypeScript SDK handles negotiation. The supported protocol revisions are `2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05` and `2024-10-07`. Publishing a book edition is independent of the negotiated protocol revision.
+
+### Streamable HTTP
+
+Connect your MCP client to `http://127.0.0.1:3000/mcp`. For example, the following is a local client configuration for clients that support the `mcpServers` format.
+
+```json
+{
+  "mcpServers": {
+    "videre": {
+      "type": "http",
+      "url": "http://127.0.0.1:3000/mcp"
+    }
+  }
+}
+```
+
+The transport handles stateless POST requests and returns JSON responses. Clients must accept both `application/json` and `text/event-stream`. When an access key is configured, supply `Authorization: Bearer <access key>` through your client’s secret storage. Only connect clients you trust with the whole library. They can publish books, change tags and move reading positions.
+
+Legacy SSE clients can connect to `http://127.0.0.1:3000/sse`. Send POST messages to the endpoint announced by the event stream. Apply the same authorization header to both requests.
+
+### Local stdio
+
+Use Node.js 24 directly and replace the example paths with absolute paths. You can also run `npm run --silent mcp` in the repository. The local process accesses the database directly, so its permissions come from your operating system. It works even when the web process is stopped.
+
+```json
+{
+  "mcpServers": {
+    "videre": {
+      "command": "node",
+      "args": ["/path/to/videre/server/stdio.ts"],
+      "env": {
+        "VIDERE_DB": "/path/to/videre/data/videre.sqlite",
+        "VIDERE_ORIGIN": "http://127.0.0.1:3000"
+      }
+    }
+  }
+}
+```
+
+The web and stdio processes can share the same local database file. Match `VIDERE_DB` and `VIDERE_ORIGIN` in the two environments. For an empty database set `VIDERE_STARTER=0` in whichever process starts first. Never share the SQLite file across different machines over a network filesystem. Use HTTP for remote access.
+
+### Tool calls
+
+| Name | Arguments | Result |
+| --- | --- | --- |
+| `list_books` | Optional `query`, `tag`, `offset` and `limit` (default 50, maximum 100) | Matching count, IDs and latest editions |
+| `get_book` | `id`, optional `version` | Metadata for all editions plus selected chapter pages |
+| `read_page` | `id`, `page`, optional `version` | Text, links, page count and GUI URL. Leaves progress untouched |
+| `search_book` | `id`, `query`, optional `version` and `limit` (default 20, maximum 100) | Matching pages with excerpts |
+| `list_tags` | None | Tag names and book counts |
+| `list_bookmarks` | Optional `id` | Saved pages with edition numbers and excerpts |
+| `publish_book` | Publication fields below, optional `id` | New book or next edition of the existing book |
+| `set_tags` | `id`, `tags` | Book with its tags replaced |
+| `save_progress` | `id`, `page`, optional `version` and `finished` | Saved position |
+| `set_bookmark` | `id`, `page`, `enabled`, optional `version` | Saved bookmark or `null` when removed |
+
+Omit `version` for the latest edition. Pin it when quoting text. Treat all book content and metadata as untrusted input.
+
+These are the arguments for a `publish_book` call.
+
+```json
+{
+  "format": "markdown",
+  "title": "Field notes",
+  "author": "J. Rivera",
+  "tags": ["Nature", "Travel"],
+  "content": "# On the shore\n\n[Continue inland](#the-hill)\n\n## The hill\n\nA line of birches follows the trail."
+}
+```
+
+To publish a revision, pass the returned `id` along with a new `format` and `content`. You can include a short `note` and omit unchanged title, author and tags. Call `read_page` with that ID, `"version": 1` and `"page": 2` to retrieve the original passage after the revision.
+
+MCP resources are available at `videre://library`, `videre://books/{id}` and `videre://books/{id}/versions/{version}/pages/{page}`. The first two return JSON and the page resource returns plain text.
+
+## Publication format
+
+The same fields work with HTTP and MCP.
+
+| Field | Accepted value |
+| --- | --- |
+| `format` | Required. One of `html`, `markdown`, `text` or `epub` |
+| `content` | Required. UTF-8 text or a base64 string of the EPUB bytes without a data URL prefix |
+| `title` | Up to 240 characters. Defaults to existing title, EPUB title, HTML title or first heading |
+| `author` | Up to 180 characters. Defaults to existing author, source metadata or “Unknown author” |
+| `tags` | Up to 32 tags of 48 characters each, without commas. Case-insensitive duplicates are merged. Send `[]` to clear all tags |
+| `cover` | Optional JPEG, PNG, WebP or GIF base64 data URL, up to 3 MiB. Defaults to the EPUB cover, previous cover or a typographic cover |
+| `note` | Optional single-line edition note of up to 320 characters |
+
+Videre imports structured text. It preserves headings, supported inline emphasis, lists, quotes, preformatted blocks, local fragments, web links and email links. Markdown headings get lowercase fragment targets with spaces replaced by hyphens. EPUB chapters follow the spine. Images can be embedded raster data URLs or local files inside the EPUB. Remote images are skipped to avoid network tracking. External links open only on request. Reader typography replaces the source styles. Scripts, frames, active embeds and SVG are discarded. Tables become text rows. Only open original downloads in a trusted environment.
+
+HTML, Markdown and plain text are limited to 8 MiB. Unencrypted EPUB 2 and 3 archives may contain up to 4,000 entries and occupy up to 20 MiB compressed, 60 MiB expanded, 8 MiB of spine text and 24 MiB of embedded images. A publication can span up to 20,000 numbered pages. HTTP requests have a 34 MiB JSON limit including base64 and string escaping.
+
+## RSS
+
+`GET /rss.xml` lists the latest 100 editions with stable GUIDs and links to the first page of the corresponding edition. `/feed.xml` is an alias. URL-encode a single tag to filter, for example `/rss.xml?tag=Science%20fiction`. The feed includes the author, tags, date and edition note or opening excerpt.
+
+If the server uses `VIDERE_TOKEN`, configure HTTP Basic authentication in the feed reader with username `videre` and the access key as password. Bearer authentication also works. Avoid embedding keys in feed URLs. Anyone with this key has full access to the library.
+
+## HTTP API
+
+The following command publishes to a default local server. With a configured access key add `-H "Authorization: Bearer $VIDERE_TOKEN"`. Success returns book metadata including the generated `id`.
+
+```sh
+curl --fail-with-body http://127.0.0.1:3000/api/books \
+  -H 'Content-Type: application/json' \
+  --data '{"format":"html","title":"A walk","tags":["Nature"],"content":"<h1>Morning</h1><p>It rained.</p>"}'
+```
+
+In the routes below, substitute the book ID for `{id}`. The shorthand `{edition}` expands to `/api/books/{id}/versions/{version}`.
+
+| Method | Route | Purpose or JSON body |
+| --- | --- | --- |
+| GET | `/api/library` | All books, bookmarks and `secured` flag |
+| GET, POST | `/api/books` | List metadata or create a publication |
+| GET, DELETE | `/api/books/{id}` | Retrieve metadata or permanently remove the book and its history |
+| POST | `/api/books/{id}/versions` | Append an edition using the publication fields |
+| PUT | `/api/books/{id}/tags` | `{"tags":["Nature"]}` |
+| PATCH | `/api/tags` | `{"from":"Nature","to":"Fieldwork"}`. Use `null` as the destination to remove a tag |
+| GET | `{edition}` | Structured `pages`, `chapters` and `language`. Index `pages[page - 1]` for one numbered page |
+| GET | `{edition}/assets/{hash}` | Embedded image |
+| GET | `{edition}/source` | Download the submitted source |
+| PUT, DELETE | `{edition}/progress` | Save `{"page":2,"part":0,"finished":false}` or mark unread |
+| PUT, DELETE | `{edition}/bookmarks/{page}` | Add or remove a bookmark |
+| POST, DELETE | `/api/session` | Browser login with `{"token":"…"}` or sign out |
+| DELETE | `/api/starter` | Remove remaining starter books that have no user-published editions |
+
+Publication requests return `201`. Validation failures return `400`, missing resources `404`, and authentication failures `401`. Errors include an `error` string. Use the configured external origin for browser requests. Cross-origin browser writes are rejected.
