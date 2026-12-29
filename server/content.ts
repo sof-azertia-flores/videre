@@ -92,6 +92,14 @@ function attribute(node: Element, name: string) {
   return node.attrs.find((a) => a.name === name)?.value;
 }
 
+export function excluded(node: Element) {
+  return (
+    discarded.has(node.tagName) ||
+    attribute(node, 'hidden') !== undefined ||
+    attribute(node, 'aria-hidden') === 'true'
+  );
+}
+
 function rasterMime(data: Buffer) {
   if (data.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) return 'image/png';
   if (data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) return 'image/jpeg';
@@ -249,12 +257,7 @@ function extract(sections: Section[], files: Map<string, Buffer>) {
       }
       if (!('tagName' in node)) return;
       const tag = node.tagName;
-      if (
-        discarded.has(tag) ||
-        attribute(node, 'hidden') !== undefined ||
-        attribute(node, 'aria-hidden') === 'true'
-      )
-        return;
+      if (excluded(node)) return;
       const boundary = boundaries.has(tag);
       const firstItemParagraph =
         tag === 'p' &&
@@ -310,7 +313,7 @@ function extract(sections: Section[], files: Map<string, Buffer>) {
   return { blocks, title, author, language, assets, addAsset };
 }
 
-function plainText(input: string) {
+export function plainText(input: string) {
   const text = input.trim().replace(/\r\n?/g, '\n');
   return text
     .split(/\n[ \t]*\n+/)

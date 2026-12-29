@@ -54,7 +54,7 @@ Open an edition online first. The service worker caches the app, and the reader 
 ## Connect other tools
 
 - **RSS** is at [`/rss.xml`](http://127.0.0.1:3000/rss.xml). The RSS button and **Settings** let you copy an all-books feed or a per-tag feed, such as [`/rss.xml?tag=Adventure`](http://127.0.0.1:3000/rss.xml?tag=Adventure).
-- **MCP** supports Streamable HTTP at `/api/mcp` with an API key, the original `/mcp` route, legacy SSE at `/sse` and local stdio. [Connection examples and tool arguments](docs/integrations.md) cover publishing, version selection, searches, progress and bookmarks.
+- **MCP** supports Streamable HTTP at `/api/mcp` with an API key, the original `/mcp` route, legacy SSE at `/sse` and local stdio. [Connection examples and tool arguments](docs/integrations.md) cover publishing, version selection, searches, progress and bookmarks. Use [chapter tools](docs/integrations.md#chapter-updates) to search, read, edit or insert one chapter at a time. Each write creates a new edition.
 - **HTTP** clients can publish JSON and read structured pages from the [same library API](docs/integrations.md#http-api).
 
 ## Hosting and privacy

@@ -11,7 +11,7 @@ export class Problem extends Error {
 
 export const invalid = (message: string) => new Problem(400, message);
 
-const line = (length: number) =>
+export const line = (length: number) =>
   z
     .string()
     .trim()

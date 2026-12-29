@@ -17,6 +17,7 @@ import {
   type Publication,
 } from '../shared/model.ts';
 import { prepare, type Prepared } from './content.ts';
+import { checkVersion, type Revision } from './revision.ts';
 import { starter } from './starter.ts';
 import {
   invalid,
@@ -158,17 +159,20 @@ export class Store {
     for (const [hash, { data, mime }] of doc.assets) insertAsset.run(id, version, hash, data, mime);
   }
 
-  async publish(raw: Publication, bookId?: string) {
+  async publish(raw: Publication, bookId?: string, revision?: Revision) {
     const input = publicationSchema.parse(raw);
     if (bookId) {
       const existing = this.edition(bookId);
+      if (revision) checkVersion(existing.version, revision.version);
       input.title ||= existing.title;
       input.author ||= existing.author;
     }
     const doc = await prepare(input);
+    revision?.validate(doc.layout);
     const id = bookId ?? randomUUID();
     return this.transaction(() => {
       const version = bookId ? this.edition(bookId).version + 1 : 1;
+      if (revision) checkVersion(version - 1, revision.version);
       this.insert(input, doc, id, version, Date.now());
       return this.book(id);
     });
