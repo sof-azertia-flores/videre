@@ -26,6 +26,7 @@ export interface Destination {
   block?: number;
   offset?: number;
   search?: boolean;
+  spokenEnd?: number;
 }
 interface Props {
   destination: Destination | null;
@@ -123,6 +124,28 @@ function TextBlock({
       {children}
     </p>
   );
+}
+
+function spoken(block: Block, from: number, to: number): Block {
+  if (block.kind === 'heading' || block.kind === 'image') return block;
+  let cursor = 0;
+  const runs: Run[] = [];
+  for (const run of block.runs) {
+    const start = Math.max(0, from - cursor);
+    const end = Math.min(run.text.length, to - cursor);
+    if (end <= start) runs.push(run);
+    else {
+      if (start) runs.push({ ...run, text: run.text.slice(0, start) });
+      runs.push({
+        ...run,
+        text: run.text.slice(start, end),
+        style: (run.style || 0) | style.highlight,
+      });
+      if (end < run.text.length) runs.push({ ...run, text: run.text.slice(end) });
+    }
+    cursor += run.text.length;
+  }
+  return { ...block, runs };
 }
 
 function locate(article: HTMLElement, destination: Destination, stride: number) {
@@ -268,7 +291,18 @@ export function Spread({
           {pages.map((blocks, i) => (
             <article data-page={start + i} key={start + i} aria-label={'Page ' + (start + i)}>
               {blocks.map((block, j) => (
-                <TextBlock block={block} key={j} goTo={goTo} assetUrl={assetUrl} />
+                <TextBlock
+                  block={
+                    destination?.spokenEnd &&
+                    destination.page === start + i &&
+                    destination.block === j
+                      ? spoken(block, destination.offset ?? 0, destination.spokenEnd)
+                      : block
+                  }
+                  key={j}
+                  goTo={goTo}
+                  assetUrl={assetUrl}
+                />
               ))}
             </article>
           ))}

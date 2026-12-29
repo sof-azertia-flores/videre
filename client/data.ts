@@ -173,6 +173,12 @@ async function clearData(keepQueue = false) {
     pending.clear();
     save('pending', []);
   }
+  try {
+    for (const key of Object.keys(localStorage))
+      if (key.startsWith('videre:listening:')) localStorage.removeItem(key);
+  } catch {
+    /* Storage may be unavailable in private browsing. */
+  }
   await clear(shelf).catch(() => {});
   if ('caches' in window) await caches.delete(privateImages).catch(() => {});
 }

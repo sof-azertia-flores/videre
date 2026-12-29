@@ -67,10 +67,12 @@ The web and stdio processes can share the same local database file. Match `VIDER
 | `list_tags` | None | Tag names and book counts |
 | `list_bookmarks` | Optional `id` | Saved pages with edition numbers and excerpts |
 | `publish_book` | Publication fields below | Create a new book |
-| `search_chapters` | `id`, optional `version`, `query`, `offset` and `limit` | Match titles or body text, or list chapters with their indexes, pages and excerpts |
-| `read_chapter` | `id`, `index`, optional `version`, `offset` and `limit` | Title and plain-text body, with `nextOffset` for long chapters |
-| `edit_chapter` | `id`, `version`, `index`, and at least one of `title` or `content` | Replace the supplied fields in a single chapter |
-| `append_chapter` | `id`, `version`, `title`, `content`, optional `afterIndex` | Add one chapter at the end or after the indicated chapter |
+| `search_chapters` | `id`, optional `version`, `draft`, `draftRevision`, `query`, `offset` and `limit` | Match titles or body text, or list chapter indexes and excerpts |
+| `read_chapter` | `id`, `index`, optional `version`, `draft`, `draftRevision`, `offset` and `limit` | Title and plain-text body, with `nextOffset` for long chapters |
+| `edit_chapter` | `id`, `version`, `index`, `draftRevision` if a draft exists, and `title` or `content` or both | Save one chapter change to the draft |
+| `append_chapter` | `id`, `version`, `title`, `content`, `draftRevision` if a draft exists, optional `afterIndex` | Add one draft chapter at the end or after the specified chapter |
+| `publish_draft` | `id`, `version`, `draftRevision`, optional `note` | Publish the reviewed draft as one new edition and clear the draft |
+| `discard_draft` | `id`, `version`, `draftRevision` | Permanently discard unpublished changes while keeping all published editions |
 | `set_tags` | `id`, `tags` | Book with its tags replaced |
 | `save_progress` | `id`, `page`, optional `version` and `finished` | Saved position |
 | `set_bookmark` | `id`, `page`, `enabled`, optional `version` | Saved bookmark or `null` when removed |
@@ -93,12 +95,19 @@ For example, create a book with `publish_book` using these arguments.
 
 Replace `BOOK_ID` with the ID from `publish_book` or `list_books`. Every heading, including a subheading, starts a separate chapter. Text before the first heading has its own index. A book without headings has one editable chapter. Chapter indexes start at **1** and belong to a specific edition.
 
-1. Call `search_chapters` with `{"id":"BOOK_ID","query":"birches"}`. In the example above the result gives `version` 1 and `index` 2. Omit the query to see the whole outline. The default limit is 30 chapters and the maximum is 100. Use a zero-based `offset` to continue.
-2. Call `read_chapter` with `{"id":"BOOK_ID","version":1,"index":2}`. The body is plain text. For a long chapter, keep the same version and pass each `nextOffset` as `offset` until it is null. Reads default to 20,000 UTF-16 code units and accept a limit up to 60,000.
-3. Call `edit_chapter` with `{"id":"BOOK_ID","version":1,"index":2,"content":"A line of birches follows the trail to the ridge."}`. This publishes version 2. The title stays the same. A title-only edit preserves the original body and its formatting.
-4. Call `append_chapter` with `{"id":"BOOK_ID","version":2,"title":"The ridge","content":"We could see the whole bay."}`. This publishes version 3 with the new chapter at index 3. To insert after the first chapter instead, include `"afterIndex":1` in that call.
+Each book has one shared, persistent draft. Chapter writes save that draft privately. The reader, RSS feed, resources and default MCP reads continue to use the published edition. Keep the base `version` fixed throughout editing. Each successful save returns a **new** `draftRevision` token. Always pass the latest token to the next write.
 
-The two write tools take the **current** version and return the new version, chapter index, heading level, page range and edition format. Recheck indexes after inserting. A stale version or a change that affects another chapter fails without creating an edition. Each prior edition retains its source, bookmarks and reading position. Tags stay with the book.
+For the example above, replace the revision placeholders with the actual returned tokens.
+
+1. Call `search_chapters` with `{"id":"BOOK_ID","draft":true,"query":"birches"}`. Without a draft, the result shows the published text and `draft:false`. The example gives `version` 1 and `index` 2. If there is a draft, review it and include its `draftRevision` in the first edit too.
+2. Call `edit_chapter` with `{"id":"BOOK_ID","version":1,"index":2,"content":"A line of birches follows the trail to the ridge."}`. This starts the draft and returns a revision token.
+3. Call `append_chapter` with `{"id":"BOOK_ID","version":1,"draftRevision":"FIRST_TOKEN","title":"The ridge","content":"We could see the whole bay."}`. To insert after chapter 1, include `"afterIndex":1`. Recheck indexes after an insertion.
+4. Review the new chapter with `read_chapter` using `{"id":"BOOK_ID","index":3,"draftRevision":"SECOND_TOKEN"}`. Supplying the token pins the draft read to the reviewed revision. Use `draft:true` without a token to resume the latest saved draft on another day.
+5. When finished, call `publish_draft` with `{"id":"BOOK_ID","version":1,"draftRevision":"SECOND_TOKEN","note":"Completed the ridge chapters"}`. Both changes appear together in version 2. The original keeps its own pages, bookmarks and reading position.
+
+Omit the query to list chapters. Search defaults to 30 results with a maximum of 100. Long reads return up to 20,000 UTF-16 code units by default and a maximum of 60,000. Pass `nextOffset` as the next `offset` until it is null.
+
+Stale tokens fail safely. Review the current draft before retrying. If someone publishes a different edition through the reader, the old draft stays available for review and cannot replace the newer edition. Use `discard_draft` only when you intend to abandon the entire draft. Its deletion is permanent.
 
 Send the chapter title separately. Supply a complete body without additional headings, up to 1,000,000 characters, and optionally a short `note`. Use `format` to specify `markdown`, `text` or `html`. The default is Markdown except for plain-text books, where it is text. A replacement body must include any formatting, illustrations and referenced anchors you want to retain. Use the original source download for precise markup. If plain text or Markdown cannot represent the requested structure safely, Videre can produce an HTML edition. EPUB changes update the spine content and retain the other files.
 
@@ -158,6 +167,6 @@ In the routes below, substitute the book ID for `{id}`. The shorthand `{edition}
 | PUT, DELETE | `{edition}/progress` | Save `{"page":2,"part":0,"finished":false}` or mark unread |
 | PUT, DELETE | `{edition}/bookmarks/{page}` | Add or remove a bookmark |
 | POST, DELETE | `/api/session` | Browser login with `{"password":"…"}` or sign out |
-| DELETE | `/api/starter` | Remove remaining starter books that have no user-published editions |
+| DELETE | `/api/starter` | Remove starter books with no user-published editions or saved drafts |
 
 Publication requests return `201`. Validation failures return `400`, missing resources `404`, and authentication failures `401`. Errors include an `error` string. Use the configured external origin for browser requests. Cross-origin browser writes are rejected.

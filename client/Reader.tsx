@@ -16,6 +16,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Ellipsis,
+  Headphones,
   List,
   Maximize,
   Minimize,
@@ -39,6 +40,9 @@ import { Appearance, Editions } from './Dialogs.tsx';
 import { follow, go } from './navigation.ts';
 import { Spread, type Destination, type ReadingStyle, type View } from './Spread.tsx';
 import { Dialog } from './ui.tsx';
+import { Narrator } from './Narrator.tsx';
+import { visibleStart, type ListeningPosition, type Passage } from './narration.ts';
+import './narration.css';
 
 interface ReaderProps {
   id: string;
@@ -132,6 +136,7 @@ function ReadingRoom({
   const [panel, setPanel] = useState<Panel | null>(null);
   const [query, setQuery] = useState('');
   const [destination, setDestination] = useState<Destination | null>(null);
+  const [listening, setListening] = useState<ListeningPosition | null>(null);
   const [highlight, setHighlight] = useState('');
   const [full, setFull] = useState(!!document.fullscreenElement);
   const [seeking, setSeeking] = useState<number | null>(null);
@@ -147,11 +152,26 @@ function ReadingRoom({
   const jump = useCallback(
     (num: number, offset = 0, target: Destination | null = null) => {
       close();
+      setListening(null);
       setDestination(target);
       go(readPath(id, version, Math.min(total, Math.max(1, num)), offset), true);
     },
     [id, version, total],
   );
+
+  function stopListening() {
+    setListening(null);
+    setDestination(null);
+  }
+  function toggleListening() {
+    if (listening) return stopListening();
+    setHighlight('');
+    setListening(visibleStart(stage.current!, page, part));
+  }
+  function followSpeech({ page: num, block, offset, text }: Passage) {
+    setDestination({ page: num, block, offset, spokenEnd: offset + text.length });
+    if (location.pathname !== readPath(id, version, num)) go(readPath(id, version, num), true);
+  }
 
   function followLink(num: number, block?: number, offset?: number) {
     setReturnTo({ page, part });
@@ -203,7 +223,8 @@ function ReadingRoom({
   useEffect(() => {
     if (actualPart === undefined || leaving.current) return;
     if (actualPart !== part) {
-      jump(page, actualPart);
+      if (listening) go(readPath(id, version, page, actualPart), true);
+      else jump(page, actualPart);
       return;
     }
     change({
@@ -212,7 +233,7 @@ function ReadingRoom({
       version,
       value: { page, part, finished: false, updated: Date.now() },
     });
-  }, [page, part, version, id, actualPart, jump, change]);
+  }, [page, part, version, id, actualPart, jump, change, listening]);
 
   useEffect(() => {
     const onFull = () => setFull(!!document.fullscreenElement);
@@ -243,6 +264,7 @@ function ReadingRoom({
       else if (code === 'End') jump(total);
       else if (code.toLowerCase() === 'b') toggle(page);
       else if (code === '/') setPanel('search');
+      else if (code === 'Escape' && listening) stopListening();
       else if (code === 'Escape' && !full) back();
       else return;
       event.preventDefault();
@@ -355,6 +377,16 @@ function ReadingRoom({
         <div className="reader-tools right">
           {offline && <WifiOff size={15} />}
           <button
+            className="icon listen"
+            aria-label="Read aloud"
+            title="Read aloud"
+            aria-expanded={!!listening}
+            onClick={toggleListening}
+          >
+            <Headphones size={19} />
+            <span>Listen</span>
+          </button>
+          <button
             className="icon type-settings"
             onClick={() => setPanel('display')}
             aria-label="Reading settings"
@@ -424,6 +456,16 @@ function ReadingRoom({
         {nextButton}
       </div>
 
+      {listening && (
+        <Narrator
+          key={id + '/' + version}
+          layout={layout}
+          start={listening}
+          storageKey={'listening:' + id + ':' + version}
+          follow={followSpeech}
+          close={stopListening}
+        />
+      )}
       <footer className="reader-footer">
         {prevButton}
         <div className="scrubber">
@@ -466,7 +508,7 @@ function ReadingRoom({
         </div>
         {nextButton}
       </footer>
-      {(returnTo || highlight) && (
+      {!listening && (returnTo || highlight) && (
         <div className="reader-return">
           {returnTo && (
             <button

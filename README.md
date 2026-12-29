@@ -14,7 +14,7 @@ npm run build
 npm start
 ```
 
-Open [Videre on this computer](http://127.0.0.1:3000/). The first start prepares [twelve starter books](starter/README.md). For an empty library, run `VIDERE_STARTER=0 npm start` on the first launch of a new database. You can also remove starter books under **Settings**. Your imports and starter books with your own added editions stay in the library.
+Open [Videre on this computer](http://127.0.0.1:3000/). The first start prepares [twelve starter books](starter/README.md). For an empty library, run `VIDERE_STARTER=0 npm start` on the first launch of a new database. You can also remove starter books under **Settings**. Your imports and starter books with a saved draft or your own added editions stay in the library.
 
 ## Publish and organize
 
@@ -40,6 +40,12 @@ Desktop uses a two-page spread when there is room. Choose **Aa** for a single pa
 | `/` | Search the open book or library |
 | `Esc` | Close a panel or return to the library |
 
+### Listen to a book
+
+Open a book, select the headphones in the toolbar, then press **Play**. The reader follows the narration through pages and chapters. Use the skip buttons for individual passages, change playback speed, or open **Listening options** to select a voice and restart a page. Pause and resume from the current word when supported, or from the current passage. The browser remembers a listening position per edition on this device. Closing the player, manual page navigation and leaving the reader stop playback.
+
+Speech uses the browser’s speech synthesis service. Automatic selection prefers an installed voice in the book’s language. An online voice may send text to its speech provider. For offline reading, install a local voice and cache the edition first. Voice availability and playback with a locked screen vary by browser and device.
+
 ### Mobile installation and offline reading
 
 Use a production build served over HTTPS, or localhost for development on the same machine. In Safari use **Share → Add to Home Screen**. In a Chromium browser choose **Install app** or **Add to Home screen**.
@@ -54,7 +60,7 @@ Open an edition online first. The service worker caches the app, and the reader 
 ## Connect other tools
 
 - **RSS** is at [`/rss.xml`](http://127.0.0.1:3000/rss.xml). The RSS button and **Settings** let you copy an all-books feed or a per-tag feed, such as [`/rss.xml?tag=Adventure`](http://127.0.0.1:3000/rss.xml?tag=Adventure).
-- **MCP** supports Streamable HTTP at `/api/mcp` with an API key, the original `/mcp` route, legacy SSE at `/sse` and local stdio. [Connection examples and tool arguments](docs/integrations.md) cover publishing, version selection, searches, progress and bookmarks. Use [chapter tools](docs/integrations.md#chapter-updates) to search, read, edit or insert one chapter at a time. Each write creates a new edition.
+- **MCP** supports Streamable HTTP at `/api/mcp` with an API key, the original `/mcp` route, legacy SSE at `/sse` and local stdio. [Connection examples and tool arguments](docs/integrations.md) cover publishing, version selection, searches, progress and bookmarks. Use [chapter tools](docs/integrations.md#chapter-updates) to search, read, edit or insert one chapter at a time. Edits accumulate in a private draft. Call `publish_draft` once to release the finished edition.
 - **HTTP** clients can publish JSON and read structured pages from the [same library API](docs/integrations.md#http-api).
 
 ## Hosting and privacy

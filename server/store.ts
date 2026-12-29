@@ -17,7 +17,7 @@ import {
   type Publication,
 } from '../shared/model.ts';
 import { prepare, type Prepared } from './content.ts';
-import { checkVersion, type Revision } from './revision.ts';
+import { checkDraft, checkVersion, draftConflict, type Draft, type Revision } from './revision.ts';
 import { starter } from './starter.ts';
 import {
   invalid,
@@ -43,6 +43,11 @@ CREATE TABLE IF NOT EXISTS editions (
   added INTEGER NOT NULL, pageCount INTEGER NOT NULL, excerpt TEXT NOT NULL,
   cover TEXT, source BLOB NOT NULL, layout BLOB NOT NULL,
   PRIMARY KEY (bookId,version)
+) STRICT;
+CREATE TABLE IF NOT EXISTS drafts (
+  bookId TEXT PRIMARY KEY, version INTEGER NOT NULL, revision TEXT NOT NULL,
+  metadata TEXT NOT NULL, source BLOB NOT NULL, layout BLOB NOT NULL,
+  FOREIGN KEY (bookId,version) REFERENCES editions ON DELETE CASCADE
 ) STRICT;
 CREATE TABLE IF NOT EXISTS assets (
   bookId TEXT NOT NULL, version INTEGER NOT NULL, id TEXT NOT NULL,
@@ -168,11 +173,13 @@ export class Store {
       input.author ||= existing.author;
     }
     const doc = await prepare(input);
-    revision?.validate(doc.layout);
     const id = bookId ?? randomUUID();
     return this.transaction(() => {
       const version = bookId ? this.edition(bookId).version + 1 : 1;
-      if (revision) checkVersion(version - 1, revision.version);
+      if (revision) {
+        checkVersion(version - 1, revision.version);
+        this.discardDraft(id, revision);
+      }
       this.insert(input, doc, id, version, Date.now());
       return this.book(id);
     });
@@ -221,7 +228,47 @@ export class Store {
     return edition;
   }
 
-  layout(id: string, version: number): Layout {
+  draft(id: string): Draft | null {
+    const row = this.db.prepare('SELECT metadata FROM drafts WHERE bookId=?').get(id);
+    return row ? JSON.parse(String(row.metadata)) : null;
+  }
+
+  saveDraft(
+    id: string,
+    expected: string | undefined,
+    draft: Draft,
+    source: Uint8Array,
+    layout: Layout,
+  ) {
+    const encoded = gzipSync(source),
+      pages = gzipSync(JSON.stringify(layout));
+    this.transaction(() => {
+      checkVersion(this.edition(id).version, draft.version);
+      checkDraft(this.draft(id), expected);
+      this.db
+        .prepare('INSERT OR REPLACE INTO drafts VALUES (?,?,?,?,?,?)')
+        .run(id, draft.version, draft.draftRevision, JSON.stringify(draft), encoded, pages);
+    });
+  }
+
+  discardDraft(id: string, { version, draftRevision }: Revision) {
+    const result = this.db
+      .prepare('DELETE FROM drafts WHERE bookId=? AND version=? AND revision=?')
+      .run(id, version, draftRevision);
+    if (!result.changes) throw draftConflict();
+  }
+
+  private draftFile(id: string, revision: string, file: 'source' | 'layout') {
+    const row = this.db
+      .prepare('SELECT ' + file + ' FROM drafts WHERE bookId=? AND revision=?')
+      .get(id, revision);
+    if (!row) throw draftConflict();
+    return gunzipSync(row[file] as Uint8Array);
+  }
+
+  layout(id: string, version: number, draftRevision?: string): Layout {
+    if (draftRevision)
+      return JSON.parse(this.draftFile(id, draftRevision, 'layout').toString('utf8'));
     const row = this.db
       .prepare('SELECT layout FROM editions WHERE bookId=? AND version=?')
       .get(id, version);
@@ -229,7 +276,8 @@ export class Store {
     return JSON.parse(gunzipSync(row.layout as Uint8Array).toString('utf8'));
   }
 
-  source(id: string, version: number) {
+  source(id: string, version: number, draftRevision?: string) {
+    if (draftRevision) return this.draftFile(id, draftRevision, 'source');
     const row = this.db
       .prepare('SELECT source FROM editions WHERE bookId=? AND version=?')
       .get(id, version);
@@ -271,7 +319,11 @@ export class Store {
   }
 
   clearSamples() {
-    return Number(this.db.prepare('DELETE FROM books WHERE sample=1').run().changes);
+    return Number(
+      this.db
+        .prepare('DELETE FROM books WHERE sample=1 AND id NOT IN (SELECT bookId FROM drafts)')
+        .run().changes,
+    );
   }
 
   saveProgress(id: string, version: number, data: Omit<Progress, 'updated'>) {
