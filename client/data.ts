@@ -41,7 +41,7 @@ export async function api<T = void>(path: string, method = 'GET', body?: unknown
   if (!response.ok || !data)
     throw new ApiError(
       response.status,
-      data?.error || 'The server could not complete this request.',
+      (data as { error?: string } | null)?.error || 'The server could not complete this request.',
     );
   return data as T;
 }
@@ -225,6 +225,12 @@ export function useShelf() {
       }
       const cached = await get<Library>('library', shelf).catch(() => null);
       if (sequence !== counter.current) return;
+      if (cached?.secured && (!cached.sessionExpires || cached.sessionExpires <= Date.now())) {
+        setLibrary(null);
+        setLocked(true);
+        await clearData(true);
+        return;
+      }
       if (cached) setLibrary([...pending.values()].reduce(apply, cached));
       else setError(message(err));
       setOffline(true);

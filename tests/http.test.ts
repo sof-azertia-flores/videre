@@ -7,14 +7,14 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { SUPPORTED_PROTOCOL_VERSIONS } from '@modelcontextprotocol/sdk/types.js';
-import { createApp } from '../server/http.ts';
+import { createApp, type HttpOptions } from '../server/http.ts';
 import { Store } from '../server/store.ts';
 import { pageText, type Book, type Library } from '../shared/model.ts';
 
-async function instance(t: TestContext, token?: string) {
+async function instance(t: TestContext, options: Omit<HttpOptions, 'origin'> = {}) {
   const store = new Store(':memory:');
   await store.initialize(false);
-  const server = createApp(store, { origin: 'https://books.example.com', token }).listen(
+  const server = createApp(store, { origin: 'https://books.example.com', ...options }).listen(
     0,
     '127.0.0.1',
   );
@@ -147,9 +147,70 @@ test('legacy event stream and stdio work with the official MCP client', async (t
   }
 });
 
+test('password sessions, agent credentials and read-only RSS keys stay separate', async (t) => {
+  const password = 'reader secret';
+  const apiKey = 'agent-secret';
+  const feedKey = 'feed-secret';
+  const { request, url } = await instance(t, { password, apiKey, feedKey });
+  const bearer = (key: string) => ({ authorization: 'Bearer ' + key });
+  const login = await request('/api/session', post({ password }));
+  assert.equal(login.status, 204);
+  const cookie = login.headers.get('set-cookie')!.split(';')[0];
+  const library = await request('/api/library', { headers: { cookie } });
+  const result = (await library.json()) as Library;
+  assert.ok(result.secured && result.sessionExpires! > Date.now());
+  assert.deepEqual(result.access, { mcp: true, feed: true });
+  for (const key of [apiKey, feedKey]) {
+    assert.equal((await request('/api/session', post({ password: key }))).status, 401);
+    assert.equal((await request('/api/books', { headers: bearer(key) })).status, 401);
+  }
+  for (const url of ['/api/mcp', '/api/MCP/', '/mcp', '/sse', '/messages']) {
+    for (const headers of [{ cookie }, bearer(password), bearer(feedKey)]) {
+      assert.equal((await request(url, { headers })).status, 401);
+    }
+  }
+  assert.equal((await request('/rss.xml', { headers: bearer(apiKey) })).status, 401);
+  assert.equal((await request('/rss.xml', { headers: bearer(feedKey) })).status, 200);
+  assert.equal(
+    (
+      await request('/feed.xml', {
+        headers: { authorization: 'Basic ' + Buffer.from('videre:' + feedKey).toString('base64') },
+      })
+    ).status,
+    200,
+  );
+  const client = new Client({ name: 'external-agent', version: '1.0.0' });
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(url + '/api/mcp'), {
+      requestInit: { headers: bearer(apiKey) },
+    }),
+  );
+  t.after(() => client.close());
+  const { tools } = await client.listTools();
+  assert.ok(tools.some((tool) => tool.name === 'list_books'));
+  const response = await client.callTool({ name: 'list_books', arguments: {} });
+  assert.equal(data(response).total, 0);
+  await request('/api/session', { method: 'DELETE', headers: { cookie } });
+  assert.equal((await request('/api/library', { headers: { cookie } })).status, 401);
+});
+
+test('password-only configuration keeps service access closed', async (t) => {
+  const { request, store } = await instance(t, { password: 'reader' });
+  for (const endpoint of ['/api/library', '/api/mcp', '/mcp', '/rss.xml']) {
+    assert.equal(
+      (await request(endpoint, { headers: { authorization: 'Bearer reader' } })).status,
+      401,
+    );
+  }
+  const origin = 'http://localhost';
+  assert.throws(() => createApp(store, { origin, apiKey: 'abc' }), /VIDERE_PASSWORD/);
+  assert.throws(() => createApp(store, { origin, password: 'abc', apiKey: 'abc' }), /distinct/);
+  assert.throws(() => createApp(store, { origin, password: 'abc', token: 'abc' }), /VIDERE_TOKEN/);
+});
+
 test('an access key protects API, MCP and RSS, with an HttpOnly browser session', async (t) => {
   const token = 'a test key';
-  const { request } = await instance(t, token);
+  const { request } = await instance(t, { token });
   for (const endpoint of ['/api/library', '/mcp', '/sse', '/messages', '/rss.xml', '/feed.xml']) {
     assert.equal((await request(endpoint)).status, 401);
   }

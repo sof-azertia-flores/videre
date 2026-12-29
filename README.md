@@ -54,12 +54,12 @@ Open an edition online first. The service worker caches the app, and the reader 
 ## Connect other tools
 
 - **RSS** is at [`/rss.xml`](http://127.0.0.1:3000/rss.xml). The RSS button and **Settings** let you copy an all-books feed or a per-tag feed, such as [`/rss.xml?tag=Adventure`](http://127.0.0.1:3000/rss.xml?tag=Adventure).
-- **MCP** supports Streamable HTTP at `/mcp`, legacy SSE at `/sse` and local stdio. [Connection examples and tool arguments](docs/integrations.md) cover publishing, version selection, searches, progress and bookmarks.
+- **MCP** supports Streamable HTTP at `/api/mcp` with an API key, the original `/mcp` route, legacy SSE at `/sse` and local stdio. [Connection examples and tool arguments](docs/integrations.md) cover publishing, version selection, searches, progress and bookmarks.
 - **HTTP** clients can publish JSON and read structured pages from the [same library API](docs/integrations.md#http-api).
 
 ## Hosting and privacy
 
-Videre has a single library. It defaults to loopback with no login. Anyone who can reach an unprotected server can change its contents. **Set a strong `VIDERE_TOKEN` before exposing it to a network**, or use an authenticated private proxy. Use HTTPS for access from another device. Serve the app at the root of its own origin.
+Videre has a single library. It defaults to loopback with no login. Anyone who can reach an unprotected server can change its contents. **Set a strong `VIDERE_PASSWORD` before exposing it to a network**, or use an authenticated private proxy. Use HTTPS for access from another device. Serve the app at the root of its own origin.
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
@@ -68,11 +68,16 @@ Videre has a single library. It defaults to loopback with no login. Anyone who c
 | `VIDERE_ORIGIN` or `--origin` | Local HTTP origin | External origin for trusted host checks, RSS and MCP links, and secure cookies |
 | `VIDERE_DB` | `data/videre.sqlite` in the project | SQLite file. Use an absolute path when running multiple processes |
 | `VIDERE_STARTER` | `1` | Set to `0` before initialization to skip sample content |
-| `VIDERE_TOKEN` | Unset | Single access key for the browser, API, RSS and network MCP |
+| `VIDERE_PASSWORD` | Unset | Reader password. Enables session authentication for the GUI and REST API |
+| `VIDERE_API_KEY` | Unset | Separate Bearer credential for MCP agents. Requires `VIDERE_PASSWORD` |
+| `VIDERE_FEED_KEY` | Unset | Separate read-only credential for RSS. Requires `VIDERE_PASSWORD` |
+| `VIDERE_TOKEN` | Unset | Legacy shared credential for all interfaces. Use alone for compatibility |
 
-For example, with a reverse proxy on the same host, set `VIDERE_TOKEN` in your service’s secret environment, then run `npm start -- --origin https://books.example.org`. Forward that hostname and all routes to `127.0.0.1:3000`. Allow 34 MiB request bodies and turn off proxy buffering for `/sse`. If a separate proxy needs a non-loopback listener, pass `--host 0.0.0.0` and restrict network access appropriately.
+Generate a different random value for each secret. For example, run `openssl rand -hex 32` separately for each value. Keep them in your service's secret store. When a password is set, leaving out the MCP key disables network MCP, and leaving out the feed key limits RSS to signed-in browsers. To migrate an existing installation, remove `VIDERE_TOKEN` when setting the new credentials and update each client.
 
-The browser exchanges the key for an HttpOnly, SameSite=Strict session, valid for up to 30 days or until the server restarts. Offline copies live in browser storage and are readable on that device. On a shared device use **Sign out and clear offline books** after syncing. The access key controls network access. Protect the database, backups and any machines that run the stdio server separately.
+For example, with a reverse proxy on the same host, configure your credentials in the service environment, then run `npm start -- --origin https://books.example.org`. Forward that hostname and all routes to `127.0.0.1:3000`. Allow 34 MiB request bodies and turn off proxy buffering for `/sse`. If a separate proxy needs a non-loopback listener, pass `--host 0.0.0.0` and restrict network access appropriately.
+
+The browser exchanges the password for an HttpOnly, SameSite=Strict session, valid for up to 30 days or until the server restarts. Offline copies live in browser storage and are readable on that device. On a shared device use **Sign out and clear offline books** after syncing. Protect the database, backups and any machines that run the stdio server separately.
 
 For a consistent backup, stop the web server and all stdio processes, then copy the database directory including any SQLite sidecar files. Restore the directory while the processes are stopped. The database holds originals, covers, images, editions, tags, progress and bookmarks. Display preferences stay on the device.
 

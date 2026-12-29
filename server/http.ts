@@ -13,6 +13,9 @@ import { friendlyError, positive, Problem, tagName } from './validation.ts';
 export interface HttpOptions {
   origin: string;
   token?: string;
+  password?: string;
+  apiKey?: string;
+  feedKey?: string;
   development?: boolean;
 }
 
@@ -40,7 +43,17 @@ export function createApp(store: Store, options: HttpOptions) {
   const app = express();
   const url = new URL(options.origin);
   const origin = url.origin;
-  const token = options.token;
+  const { token, password, apiKey, feedKey } = options;
+  const separate = [password, apiKey, feedKey].some((v) => v !== undefined);
+  if (separate && !password) throw new Error('Set VIDERE_PASSWORD to enable separate credentials.');
+  if (separate && token)
+    throw new Error('Remove the legacy VIDERE_TOKEN when using VIDERE_PASSWORD.');
+  if (separate) {
+    const credentials = [password, apiKey, feedKey].filter(Boolean);
+    if (new Set(credentials).size !== credentials.length)
+      throw new Error('Use distinct values for the password, MCP key and feed key.');
+  }
+  const readerPassword = password || token;
   const sessions = new Map<string, number>();
   const localNames = new Set(['localhost', '127.0.0.1', '[::1]', url.hostname]);
   for (const adapter of Object.values(networkInterfaces())) {
@@ -81,8 +94,8 @@ export function createApp(store: Store, options: HttpOptions) {
     next();
   });
   app.post('/api/session', express.json({ limit: '4kb' }), (req, res) => {
-    if (token && !validSecret(req.body?.token, token)) {
-      res.status(401).json({ error: 'That access key is incorrect.' });
+    if (readerPassword && !validSecret(req.body?.password ?? req.body?.token, readerPassword)) {
+      res.status(401).json({ error: 'That library password is incorrect.' });
       return;
     }
     const key = randomBytes(32).toString('hex');
@@ -103,21 +116,34 @@ export function createApp(store: Store, options: HttpOptions) {
     res.clearCookie(cookieName).sendStatus(204);
   });
   app.use(guarded, (req, res, next) => {
-    if (!token) return next();
+    const base = req.baseUrl.toLowerCase();
+    const feed = base.endsWith('.xml');
+    const keyEndpoint = base === '/api' && /^\/mcp\/?$/i.test(req.path);
+    const agent = keyEndpoint || ['/mcp', '/sse', '/messages'].includes(base);
+    if (!readerPassword && !keyEndpoint) return next();
+
     const auth = req.get('Authorization') || '';
     const sid = sessionId(req);
-    if (
-      (sid && (sessions.get(sid) || 0) > Date.now()) ||
-      (auth.startsWith('Bearer ') && validSecret(auth.slice(7), token))
-    )
-      return next();
-    const feed = req.baseUrl.endsWith('.xml');
-    if (feed && auth.startsWith('Basic ')) {
+    const canUseCookie = !keyEndpoint && !(separate && agent);
+    if (canUseCookie && sid && (sessions.get(sid) || 0) > Date.now()) return next();
+
+    // Legacy installations keep their single access key. Separate credentials
+    // never grant Bearer access to the reader's REST endpoints.
+    const key = token || (agent ? apiKey : feed ? feedKey : undefined);
+    if (key && /^Bearer /i.test(auth) && validSecret(auth.slice(7), key)) return next();
+    if (key && feed && /^Basic /i.test(auth)) {
       const basic = Buffer.from(auth.slice(6), 'base64').toString('utf8');
-      if (basic.startsWith('videre:') && validSecret(basic.slice(7), token)) return next();
+      if (basic.startsWith('videre:') && validSecret(basic.slice(7), key)) return next();
     }
-    res.set('WWW-Authenticate', (feed ? 'Basic' : 'Bearer') + ' realm="Videre"');
-    res.status(401).json({ error: 'Unlock your library to continue.' });
+    if (feed && key) res.set('WWW-Authenticate', 'Basic realm="Videre"');
+    else if (agent || token) res.set('WWW-Authenticate', 'Bearer realm="Videre"');
+    res
+      .status(401)
+      .json({
+        error: agent
+          ? 'Use Streamable HTTP with your Videre API key as a Bearer token.'
+          : 'Unlock your library to continue.',
+      });
   });
   app.use(guarded, express.json({ limit: '34mb' }));
   mountMcp(app, store, origin);
@@ -126,8 +152,14 @@ export function createApp(store: Store, options: HttpOptions) {
     const tag = tagName.optional().parse(req.query.tag);
     res.type('application/rss+xml').send(rss(store.books(), origin, tag));
   });
-  app.get('/api/library', (_req, res) => {
-    res.json({ books: store.books(), bookmarks: store.bookmarks(), secured: !!token });
+  app.get('/api/library', (req, res) => {
+    res.json({
+      books: store.books(),
+      bookmarks: store.bookmarks(),
+      secured: !!readerPassword,
+      sessionExpires: sessions.get(sessionId(req) || ''),
+      ...(separate && { access: { mcp: !!apiKey, feed: !!feedKey } }),
+    });
   });
   app.get('/api/books', (_req, res) => res.json(store.books()));
   app.post('/api/books', async (req, res) => {

@@ -264,7 +264,7 @@ export function createMcp(store: Store, origin: string) {
 export function mountMcp(app: Express, store: Store, origin: string) {
   // A stateless Streamable HTTP transport is single-use. Giving each request
   // its own MCP server also isolates simultaneous clients and their IDs.
-  app.post('/mcp', async (req, res) => {
+  app.post(['/mcp', '/api/mcp'], async (req, res) => {
     const server = createMcp(store, origin);
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
@@ -274,7 +274,7 @@ export function mountMcp(app: Express, store: Store, origin: string) {
     await server.connect(transport);
     await transport.handleRequest(req, res, req.body);
   });
-  app.all('/mcp', (_req, res) => {
+  app.all(['/mcp', '/api/mcp'], (_req, res) => {
     res.set('Allow', 'POST').sendStatus(405);
   });
 

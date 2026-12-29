@@ -662,8 +662,14 @@ function Feed({ onClose, tag }: Close & { tag?: string }) {
         </div>
         {library.secured && (
           <small>
-            Use HTTP Basic authentication in your feed reader with username <b>videre</b> and your
-            access key.
+            {library.access?.feed === false ? (
+              'Open the feed while signed in. External RSS access is disabled.'
+            ) : (
+              <>
+                Use HTTP Basic with username <b>videre</b> and your{' '}
+                {library.access ? 'read-only feed key' : 'access key'} as the password.
+              </>
+            )}
           </small>
         )}
       </div>
@@ -694,7 +700,7 @@ function SettingsPanel({ onClose }: Close) {
   const { library, open, refresh, logout, notify, offline } = useApp();
   const [confirm, setConfirm] = useState(false);
   const count = library.books.filter((b) => b.sample).length;
-  const url = location.origin + '/mcp';
+  const url = location.origin + (library.access ? '/api/mcp' : '/mcp');
   if (confirm)
     return (
       <Confirm
@@ -731,15 +737,23 @@ function SettingsPanel({ onClose }: Close) {
         </div>
         <div className="group">
           <strong>MCP access</strong>
-          <small>
-            Connect a Streamable HTTP client
-            {library.secured ? ' using your access key as a bearer token' : ''}. Older clients can
-            use /sse.
-          </small>
-          <div className="link-field">
-            <span>{url}</span>
-            <CopyButton label="Copy URL" value={url} />
-          </div>
+          {library.access?.mcp === false ? (
+            <small>
+              External MCP access is disabled. Set VIDERE_API_KEY on your server to enable it.
+            </small>
+          ) : (
+            <>
+              <small>
+                Connect a Streamable HTTP client
+                {library.secured ? ' using your API key as a Bearer token' : ''}. Older clients can
+                use /sse.
+              </small>
+              <div className="link-field">
+                <span>{url}</span>
+                <CopyButton label="Copy URL" value={url} />
+              </div>
+            </>
+          )}
         </div>
         <div className="group">
           <strong>

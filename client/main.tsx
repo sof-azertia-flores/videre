@@ -14,12 +14,12 @@ import './dialogs.css';
 import './reader.css';
 
 function Unlock({ onSuccess }: { onSuccess: () => Promise<void> }) {
-  const [token, setToken] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   async function submit(event: FormEvent) {
     event.preventDefault();
     try {
-      await api('/api/session', 'POST', { token });
+      await api('/api/session', 'POST', { password });
       await onSuccess();
     } catch (err) {
       setError(message(err));
@@ -29,14 +29,14 @@ function Unlock({ onSuccess }: { onSuccess: () => Promise<void> }) {
     <form onSubmit={submit}>
       <h1>Unlock your library</h1>
       <input
-        name="key"
-        aria-label="Access key"
-        placeholder="Access key"
+        name="password"
+        aria-label="Library password"
+        placeholder="Library password"
         type="password"
         required
         autoComplete="current-password"
-        value={token}
-        onChange={(e) => setToken(e.target.value)}
+        value={password}
+        onChange={(e) => setPassword(e.target.value)}
       />
       {error && (
         <p role="alert" className="error">

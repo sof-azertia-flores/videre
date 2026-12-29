@@ -3,7 +3,12 @@
 // Personal data is kept separately. Never cache API responses indiscriminately.
 const images = 'videre-private-images';
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(VERSION).then((cache) => cache.addAll(SHELL)));
+  event.waitUntil(
+    caches
+      .open(VERSION)
+      .then((cache) => cache.addAll(SHELL))
+      .then(() => self.skipWaiting()),
+  );
 });
 self.addEventListener('activate', (event) => {
   event.waitUntil(
@@ -24,7 +29,7 @@ self.addEventListener('fetch', (event) => {
       (async () => {
         const cache = await caches.open(images);
         const saved = await cache.match(request);
-        if (saved) return saved;
+        if (saved && request.mode !== 'navigate') return saved;
         const response = await fetch(request);
         if (response.ok && response.headers.get('Content-Type')?.startsWith('image/')) {
           await cache.put(request, response.clone()).catch(() => {});

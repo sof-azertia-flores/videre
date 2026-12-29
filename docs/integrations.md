@@ -8,7 +8,17 @@ Copy the URL in **Settings → MCP access** or use the local defaults below. The
 
 ### Streamable HTTP
 
-Connect your MCP client to `http://127.0.0.1:3000/mcp`. For example, the following is a local client configuration for clients that support the `mcpServers` format.
+When using separate credentials, configure the agent for Streamable HTTP at `https://books.example.org/api/mcp` and replace the domain with your server’s hostname. Supply the value of `VIDERE_API_KEY` as a Bearer token in the Authorization header on every request. The endpoint accepts JSON-RPC POST requests. Opening it in a browser does not establish a session.
+
+To use Codex CLI, make the key available to Codex as the `VIDERE_API_KEY` environment variable and run
+
+```sh
+codex mcp add videre --url https://books.example.org/api/mcp --bearer-token-env-var VIDERE_API_KEY
+```
+
+Use `list_books` to check the connection. Keep this key out of URLs and chat prompts. It grants access to all MCP tools, including publishing and editing. It cannot access the browser’s REST endpoints. A browser login cannot authorize `/api/mcp`.
+
+For the default local configuration, connect your MCP client to `http://127.0.0.1:3000/mcp`. For example, the following is a local client configuration for clients that support the `mcpServers` format.
 
 ```json
 {
@@ -101,11 +111,13 @@ HTML, Markdown and plain text are limited to 8 MiB. Unencrypted EPUB 2 and 3 arc
 
 `GET /rss.xml` lists the latest 100 editions with stable GUIDs and links to the first page of the corresponding edition. `/feed.xml` is an alias. URL-encode a single tag to filter, for example `/rss.xml?tag=Science%20fiction`. The feed includes the author, tags, date and edition note or opening excerpt.
 
-If the server uses `VIDERE_TOKEN`, configure HTTP Basic authentication in the feed reader with username `videre` and the access key as password. Bearer authentication also works. Avoid embedding keys in feed URLs. Anyone with this key has full access to the library.
+With separate credentials, open the feed in a signed-in browser or configure HTTP Basic with username `videre` and `VIDERE_FEED_KEY` as the password. The feed key can also be sent in the Bearer header. It grants read-only access to feeds. Only use a trusted reader as the feed contains publication metadata.
+
+If the server uses the legacy `VIDERE_TOKEN`, configure HTTP Basic authentication in the feed reader with username `videre` and the access key as password. Bearer authentication also works. Avoid embedding keys in feed URLs. Anyone with this key has full access to the library.
 
 ## HTTP API
 
-The following command publishes to a default local server. With a configured access key add `-H "Authorization: Bearer $VIDERE_TOKEN"`. Success returns book metadata including the generated `id`.
+The following command publishes to a default local server. With password authentication, first POST JSON to `/api/session` with the `password` field, then use the session cookie in subsequent requests. Sign out with DELETE on the same route. For a legacy installation only, add `-H "Authorization: Bearer $VIDERE_TOKEN"`. Success returns book metadata including the generated `id`.
 
 ```sh
 curl --fail-with-body http://127.0.0.1:3000/api/books \
@@ -128,7 +140,7 @@ In the routes below, substitute the book ID for `{id}`. The shorthand `{edition}
 | GET | `{edition}/source` | Download the submitted source |
 | PUT, DELETE | `{edition}/progress` | Save `{"page":2,"part":0,"finished":false}` or mark unread |
 | PUT, DELETE | `{edition}/bookmarks/{page}` | Add or remove a bookmark |
-| POST, DELETE | `/api/session` | Browser login with `{"token":"…"}` or sign out |
+| POST, DELETE | `/api/session` | Browser login with `{"password":"…"}` or sign out |
 | DELETE | `/api/starter` | Remove remaining starter books that have no user-published editions |
 
 Publication requests return `201`. Validation failures return `400`, missing resources `404`, and authentication failures `401`. Errors include an `error` string. Use the configured external origin for browser requests. Cross-origin browser writes are rejected.

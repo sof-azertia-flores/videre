@@ -91,6 +91,8 @@ export interface Library {
   books: Book[];
   bookmarks: Bookmark[];
   secured: boolean;
+  sessionExpires?: number;
+  access?: { mcp: boolean; feed: boolean };
 }
 
 export function pageText(blocks: Block[]) {

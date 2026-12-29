@@ -16,14 +16,17 @@ const port = Number(values.port);
 const name = host === '0.0.0.0' ? '127.0.0.1' : host.includes(':') ? '[' + host + ']' : host;
 const origin = new URL(values.origin || 'http://' + name + ':' + port).origin;
 const token = process.env.VIDERE_TOKEN;
-if (!token && !['127.0.0.1', 'localhost', '::1'].includes(host)) {
+const password = process.env.VIDERE_PASSWORD;
+const apiKey = process.env.VIDERE_API_KEY;
+const feedKey = process.env.VIDERE_FEED_KEY;
+if (!password && !token && !['127.0.0.1', 'localhost', '::1'].includes(host)) {
   console.warn(
     'Videre has no access key. Only use this configuration on a trusted private network or behind an authenticated proxy.',
   );
 }
 const store = new Store();
 await store.initialize();
-const app = createApp(store, { origin, token, development: values.dev });
+const app = createApp(store, { origin, token, password, apiKey, feedKey, development: values.dev });
 const server = createServer(app);
 let web: import('vite').ViteDevServer | undefined;
 if (values.dev) {

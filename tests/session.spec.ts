@@ -9,10 +9,12 @@ test('a private, empty library supports sign-in, import and sign-out on a small 
 }) => {
   const store = new Store(':memory:');
   await store.initialize(false);
-  const server = createApp(store, { origin: 'http://127.0.0.1', token: 'test key' }).listen(
-    0,
-    '127.0.0.1',
-  );
+  const server = createApp(store, {
+    origin: 'http://127.0.0.1',
+    password: 'reader password',
+    apiKey: 'agent-key',
+    feedKey: 'feed-key',
+  }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   const addr = server.address();
   if (!addr || typeof addr === 'string') throw new Error('Missing web server address');
@@ -34,11 +36,11 @@ test('a private, empty library supports sign-in, import and sign-out on a small 
     await page.goto(url);
     await expect(button('Unlock')).toBeVisible();
     await check();
-    const key = page.getByLabel('Access key');
+    const key = page.getByLabel('Library password');
     await key.fill('incorrect');
     await button('Unlock').click();
     await expect(page.getByRole('alert')).toContainText('incorrect');
-    await key.fill('test key');
+    await key.fill('reader password');
     await button('Unlock').click();
     await expect(button('Add your first book')).toBeVisible();
     await check();
@@ -53,6 +55,7 @@ test('a private, empty library supports sign-in, import and sign-out on a small 
     await button('Add bookmark').click();
     await button('Back to library').click();
     await button('Settings').click();
+    await expect(page.getByText(url + '/api/mcp', { exact: true })).toBeVisible();
     await check();
     await button('Sign out and clear offline books').click();
     await expect(button('Unlock')).toBeVisible();
